@@ -1,0 +1,121 @@
+VEHICLE RECEIVING AUTOMATION DASHBOARD - POWER QUERY SETUP
+==========================================================
+
+WHAT THIS DOES
+  Connects the workbook to the three CSV files in /data and builds the live pipeline:
+  CSV -> clean -> validate -> Cleaned_Data (approved) + Exceptions (everything else).
+  After this one-time setup, the daily routine is: replace the CSV, click Data > Refresh All.
+
+WHY A SETUP STEP IS NEEDED
+  The shipped workbook contains a snapshot of the sample results (so the Dashboard is filled on
+  first open) but NOT the query connections - those must be created inside Excel. The M code for
+  every query is in this folder, ready to copy and paste. Allow about 15 minutes.
+
+REQUIREMENTS
+  * Excel for Windows: Microsoft 365, 2021, 2019 or 2016 (Get & Transform is built in).
+  * Excel for Mac: Power Query can import CSV files and has an Advanced Editor in current
+    Microsoft 365 builds, but menus differ; Windows is the tested design target.
+  * Excel for the web can REFRESH existing queries but cannot create them.
+  * No add-ins, paid services or API keys are used.
+
+
+PART A - PREPARE THE WORKBOOK (remove the sample snapshot tables that the queries will replace)
+------------------------------------------------------------------------------------------------
+For each sheet below, click any cell inside the table, then Table Design > Convert to Range (Yes).
+Next select the cell range shown and press Delete. Do NOT delete whole rows or columns: this keeps
+the conditional formatting and the Dashboard formulas intact.
+
+  Sheet            Select and clear this range
+  ---------------  -----------------------------------------------------------
+  Raw_Data         A4 down to K64   (header row + 60 sample rows)
+  Cleaned_Data     A4 down to M33   (header row + 29 sample rows)
+  Exceptions       A4 down to N35   (header row + 31 sample rows)
+  Reference_Data   A5:D10 (suppliers)  and  F5:J17 (purchase orders)
+                   (leave the Status and Exception-reason tables as they are)
+
+PART B - CREATE THE QUERIES
+---------------------------
+1. Data > Get Data > Launch Power Query Editor.
+
+2. Create the parameter first:
+   Home > Manage Parameters > New Parameter
+     Name: p_DataFolder    Type: Text    Current Value: the full path of the data folder,
+     ending with a backslash, e.g.  C:\Projects\vehicle-receiving-dashboard\data\
+   (01_p_DataFolder.m shows the same thing as code.)
+
+3. Create every other query in the numeric order of the files in this folder:
+     02_q_AsOfDate.m          03_fnCleanText.m        04_fnSupplierKey.m      05_fnNormalizePO.m
+     06_fnIsValidVin.m        07_q_RawVehicleData.m   08_q_Suppliers.m        09_q_SupplierAliases.m
+     10_q_PurchaseOrders.m    11_q_CleanVehicleData.m 12_q_ApprovedVehicles.m 13_q_Exceptions.m
+   For each file:
+     a) Home > New Source > Other Sources > Blank Query
+     b) Home > Advanced Editor. Delete the default text, paste the ENTIRE file, click Done.
+     c) In the Query Settings pane, set Name to the name written in the file header
+        (the file name without the number), e.g.  q_RawVehicleData  or  fnCleanText.
+        Names are case-sensitive and must match exactly, because queries call each other.
+   Order matters: a query can only refer to queries that already exist.
+   If Excel offers "Invoke" for a function query (fn...), ignore it - functions are not loaded.
+
+4. If you see a privacy prompt ("Information is required about data privacy"):
+   File > Options and settings > Query Options > Current Workbook > Privacy >
+   "Ignore the Privacy Levels and potentially improve performance". Then refresh the preview.
+   If Excel asks to "Edit Permissions" for a local file, click Connect.
+
+PART C - LOAD THE RESULTS INTO THE WORKBOOK
+-------------------------------------------
+Home > Close & Load (the queries are created), then in Excel open Data > Queries & Connections.
+For each query below: right-click > Load To... and choose the setting shown.
+
+  Query                Load To
+  -------------------  ---------------------------------------------------------------
+  p_DataFolder         (parameter - nothing to load)
+  q_AsOfDate           Only Create Connection
+  fnCleanText ...      (functions - nothing to load)
+  q_SupplierAliases    Only Create Connection
+  q_CleanVehicleData   Only Create Connection
+  q_RawVehicleData     Table | Existing worksheet | =Raw_Data!$A$4
+  q_ApprovedVehicles   Table | Existing worksheet | =Cleaned_Data!$A$4
+  q_Exceptions         Table | Existing worksheet | =Exceptions!$A$4
+  q_Suppliers          Table | Existing worksheet | =Reference_Data!$A$5
+  q_PurchaseOrders     Table | Existing worksheet | =Reference_Data!$F$5
+
+Optional: Table Design > Table Name -> tblRawData, tblCleaned, tblExceptions, tblSuppliers,
+tblPurchaseOrders. (The Dashboard does not depend on table names - it reads fixed column ranges.)
+
+PART D - CHECK THAT IT WORKED
+-----------------------------
+  * Raw_Data has 60 rows, Cleaned_Data 29, Exceptions 31 (with the sample CSVs).
+  * Dashboard: Total 60, Approved 29, Needs Review 16, Rejected 11, Duplicate 4, RECONCILIATION = OK.
+    (Those exact counts assume q_AsOfDate = #date(2026,12,20); the 2029/2030 future dates stay
+     "future" for years either way, so the counts will normally match with the default too.)
+  * Work through TEST_CASES.md and fill in the "Excel result" column.
+
+DAILY USE
+---------
+  1. Overwrite data\vehicle_receiving_raw.csv with the new file (same name, same columns).
+     Close the CSV in Excel first, otherwise the file is locked.
+  2. Data > Refresh All.
+  3. Review the Exceptions sheet; fix problems in the SOURCE file and refresh again.
+  Optional: Data > Queries & Connections > right-click a query > Properties > "Refresh data
+  when opening the file".
+
+IMPORTANT ABOUT EDITS
+  Cleaned_Data, Exceptions, Raw_Data and the two Reference_Data tables are rewritten on every
+  refresh. Do not type corrections into them - correct the CSV files instead.
+
+TROUBLESHOOTING
+  DataSource.NotFound / "could not find file"
+      p_DataFolder is wrong or lacks the trailing backslash. Data > Queries & Connections >
+      Edit the parameter.
+  Expression.Error: The column '...' of the table wasn't found
+      A header in the CSV was renamed. Expected headers: Record ID, VIN, Supplier Name,
+      Receiving Date, PO Number, Make, Vehicle Model, Model Year, Unit Cost (USD), Received By, Notes.
+  Formula.Firewall
+      See step 4 of Part B (ignore privacy levels), then refresh.
+  "The operation is attempting to shift cells in a table" / table overlap on load
+      The old snapshot table was not converted to range and cleared (Part A).
+  Dates show as numbers (e.g. 46010)
+      Select the column and apply Short Date. Loaded columns normally keep the date type.
+  A query result looks wrong
+      Open the query in the editor and click the steps on the right one by one; each step in
+      q_CleanVehicleData is named after the stage it belongs to (see the header comment).
